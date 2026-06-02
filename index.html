@@ -3,23 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Scanner ISBN (mobile)</title>
+  <title>Scanner ISBN (iPhone)</title>
+  <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0d6efd">
   <style>
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background:#f6f7fb; color:#111; }
-    header { position: sticky; top: 0; background: #0d6efd; color:#fff; padding:12px 16px; font-weight:600; }
-    main { padding: 14px; max-width: 720px; margin: 0 auto; }
-    .card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
-    button { appearance:none; border:0; border-radius:10px; padding:12px 14px; font-weight:600; }
+    :root { --bg:#f6f7fb; --card:#fff; --text:#111; --muted:#6b7280; --pri:#0d6efd; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+    header { position:sticky; top:0; background:var(--pri); color:#fff; padding:12px 16px; font-weight:600; }
+    main { padding: 14px; max-width: 760px; margin: 0 auto; }
+    .card { background:var(--card); border:1px solid #e5e7eb; border-radius:14px; padding:14px; margin:12px 0; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    .row > * { flex:1 1 160px; }
+    button { appearance:none; border:0; border-radius:12px; padding:12px 14px; font-weight:700; }
     .primary { background:#0d6efd; color:#fff; }
     .secondary { background:#eef2ff; color:#0d48a3; }
     .danger { background:#fee2e2; color:#b91c1c; }
-    .row { display:flex; gap:8px; flex-wrap:wrap; }
-    .row > * { flex:1 1 160px; }
-    #video { width:100%; border-radius:12px; background:#000; min-height:240px; }
-    textarea { width:100%; min-height:160px; resize:vertical; border:1px solid #e5e7eb; border-radius:10px; padding:10px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .badge { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#1e40af; }
-    .muted { color:#6b7280; font-size:13px; }
+    #video { width:100%; border-radius:12px; background:#000; min-height:260px; }
+    textarea { width:100%; min-height:170px; resize:vertical; border:1px solid #e5e7eb; border-radius:12px; padding:10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .badge { display:inline-block; font-size:12px; padding:3px 10px; border-radius:999px; background:#eef2ff; color:#1e40af; }
+    .muted { color:var(--muted); font-size:13px; }
+    .toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:#111; color:#fff; padding:10px 14px; border-radius:999px; font-size:14px; opacity:0; transition:opacity .25s; }
+    .toast.show { opacity:0.95; }
+    .error { color:#b91c1c; font-weight:600; }
   </style>
 </head>
 <body>
@@ -31,151 +37,187 @@
       <button id="stop" class="secondary">Pausa</button>
       <button id="clear" class="danger">Svuota lista</button>
     </div>
-    <p class="muted">Suggerimento: punta il telefono al codice EAN/ISBN sul retro; la scansione è continua.</p>
-    <video id="video" playsinline></video>
+    <p class="muted">Suggerimenti: buona luce, inquadra il codice EAN/ISBN. Se non parte, apri in Safari (non da icona Home) e consenti la fotocamera.</p>
+    <video id="video" playsinline muted></video>
     <p><span id="count" class="badge">0 ISBN</span></p>
+    <p id="err" class="error" style="display:none"></p>
   </div>
 
   <div class="card">
     <label for="list"><strong>Elenco ISBN (editabile)</strong></label>
-    <textarea id="list" placeholder="Ogni ISBN su una nuova riga"></textarea>
+    <textarea id="list" placeholder="Ogni ISBN su una riga"></textarea>
     <div class="row" style="margin-top:8px">
       <button id="copy" class="secondary">Copia lista</button>
       <button id="email" class="primary">Invia via email</button>
     </div>
+    <p class="muted">I duplicati vengono rimossi automaticamente. Salvataggio locale automatico.</p>
   </div>
-
-  <p class="muted">I duplicati vengono rimossi automaticamente. Funziona meglio con buona luce.</p>
 </main>
 
-<!-- ZXing barcode scanner (ES module) -->
-<script type="module">
-  import { BrowserMultiFormatReader, NotFoundException } from "[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/esm/index.min.js)";
+<div id="toast" class="toast"></div>
 
-  const video = document.getElementById('video');
-  const startBtn = document.getElementById('start');
-  const stopBtn = document.getElementById('stop');
-  const clearBtn = document.getElementById('clear');
-  const copyBtn = document.getElementById('copy');
-  const emailBtn = document.getElementById('email');
-  const listEl = document.getElementById('list');
-  const countEl = document.getElementById('count');
+<script type="module">
+  import {
+    BrowserMultiFormatReader,
+    NotFoundException
+  } from "[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/esm/index.min.js)";
+
+  const $ = (id) => document.getElementById(id);
+  const video = $('video');
+  const startBtn = $('start');
+  const stopBtn = $('stop');
+  const clearBtn = $('clear');
+  const copyBtn = $('copy');
+  const emailBtn = $('email');
+  const listEl = $('list');
+  const countEl = $('count');
+  const errEl = $('err');
+  const toast = $('toast');
 
   let codeReader = null;
   let running = false;
   let lastScanAt = 0;
 
-  // Carica/salva localmente
+  const showToast = (msg) => {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(()=> toast.classList.remove('show'), 1400);
+  };
+  const showError = (msg) => { errEl.style.display='block'; errEl.textContent = msg; };
+  const clearError = () => { errEl.style.display='none'; errEl.textContent=''; };
+
   const loadList = () => {
     const saved = localStorage.getItem('isbnList') || '';
     listEl.value = saved;
     updateCount();
   };
-  const saveList = () => localStorage.setItem('isbnList', normalizeList(listEl.value).join('\n'));
-
-  const normalizeIsbn = (raw) => {
-    let s = (raw || '').replace(/[^0-9Xx]/g,'').toUpperCase();
-    // Accetta EAN-13 (ISBN-13) e ISBN-10 (converti a 13 se necessario)
-    if (s.length === 10) {
-      // Converti ISBN-10 -> ISBN-13 (prefisso 978 + calcolo check digit)
-      const core = '978' + s.slice(0,9);
-      const check = computeIsbn13Check(core);
-      s = core + check;
-    }
-    if ((s.length === 13) && (s.startsWith('978') || s.startsWith('979'))) {
-      return s;
-    }
-    return null;
+  const saveList = () => {
+    localStorage.setItem('isbnList', normalizeList(listEl.value).join('\n'));
   };
 
   const computeIsbn13Check = (twelve) => {
-    const sum = [...twelve].reduce((acc,d,i)=> acc + (i%2?3:1)*parseInt(d,10), 0);
-    const c = (10 - (sum % 10)) % 10;
-    return String(c);
+    const sum = [...twelve].reduce((a,d,i)=> a + (i%2?3:1)*parseInt(d,10), 0);
+    return String((10 - (sum % 10)) % 10);
   };
-
+  const normalizeIsbn = (raw) => {
+    let s = String(raw || '').replace(/[^0-9Xx]/g,'').toUpperCase();
+    if (s.length === 10) {
+      const core = '978' + s.slice(0,9);
+      s = core + computeIsbn13Check(core);
+    }
+    if (s.length === 13 && (s.startsWith('978') || s.startsWith('979'))) return s;
+    return null;
+  };
   const normalizeList = (text) => {
-    const lines = text.split(/\r?\n|,|;|\s+/).filter(Boolean);
+    const items = String(text||'').split(/\r?\n|,|;|\s+/).filter(Boolean);
     const set = new Set();
-    for (const raw of lines) {
-      const n = normalizeIsbn(raw);
+    for (const it of items) {
+      const n = normalizeIsbn(it);
       if (n) set.add(n);
     }
     return Array.from(set);
   };
-
-  const updateTextarea = (newCode) => {
-    const current = normalizeList(listEl.value);
-    if (newCode && !current.includes(newCode)) current.push(newCode);
-    listEl.value = current.join('\n');
+  const updateTextarea = (isbn) => {
+    const arr = normalizeList(listEl.value);
+    if (isbn && !arr.includes(isbn)) arr.push(isbn);
+    listEl.value = arr.join('\n');
     saveList();
     updateCount();
   };
+  const updateCount = () => { countEl.textContent = normalizeList(listEl.value).length + ' ISBN'; };
 
-  const updateCount = () => {
-    const n = normalizeList(listEl.value).length;
-    countEl.textContent = `${n} ISBN`;
+  const ensureSupport = () => {
+    if (!('mediaDevices' in navigator) || !('getUserMedia' in navigator.mediaDevices)) {
+      showError('Fotocamera non supportata. Apri in Safari aggiornato (iOS 15+).');
+      return false;
+    }
+    return true;
   };
 
   const start = async () => {
     if (running) return;
+    clearError();
+    if (!ensureSupport()) return;
     running = true;
-    if (!codeReader) codeReader = new BrowserMultiFormatReader();
+
     try {
+      const constraints = {
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      };
+
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = stream;
+      await video.play();
+
+      if (!codeReader) codeReader = new BrowserMultiFormatReader();
+
       await codeReader.decodeFromVideoDevice(undefined, video, (result, err) => {
         if (result) {
           const now = Date.now();
-          // Debounce 800ms per evitare letture multiple dello stesso codice
           if (now - lastScanAt > 800) {
             const n = normalizeIsbn(result.getText());
             if (n) {
               updateTextarea(n);
               lastScanAt = now;
-              video.animate([{filter:'brightness(1)'},{filter:'brightness(2)'},{filter:'brightness(1)'}], {duration:300});
+              video.animate([{filter:'brightness(1)'},{filter:'brightness(1.8)'},{filter:'brightness(1)'}], {duration:260});
+              showToast(n);
             }
           }
         } else if (err && !(err instanceof NotFoundException)) {
-          console.warn(err);
+          console.warn('Scanner error:', err);
         }
       });
     } catch (e) {
-      alert('Permesso fotocamera negato o non disponibile.');
       running = false;
+      console.error(e);
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+        showError('Permesso fotocamera negato. Impostazioni > Safari > Fotocamera > Consenti.');
+      } else if (e && (e.name === 'NotReadableError' || e.message?.includes('device in use'))) {
+        showError('Fotocamera in uso da un’altra app. Chiudila e riprova.');
+      } else {
+        showError('Impossibile accedere alla fotocamera. Verifica HTTPS e riprova.');
+      }
     }
   };
 
   const stop = async () => {
     running = false;
-    if (codeReader) {
-      await codeReader.reset();
-    }
+    try {
+      if (codeReader) await codeReader.reset();
+      const s = video.srcObject;
+      if (s && s.getTracks) s.getTracks().forEach(t => t.stop());
+      video.srcObject = null;
+    } catch {}
   };
 
-  // UI handlers
   startBtn.onclick = start;
   stopBtn.onclick = stop;
-  clearBtn.onclick = () => { listEl.value = ''; saveList(); updateCount(); };
+  clearBtn.onclick = () => { listEl.value = ''; saveList(); updateCount(); showToast('Svuotata'); };
   copyBtn.onclick = async () => {
     const txt = normalizeList(listEl.value).join('\n');
-    await navigator.clipboard.writeText(txt);
-    copyBtn.textContent = 'Copiato!';
-    setTimeout(()=> copyBtn.textContent='Copia lista', 1200);
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast('Copiato');
+    } catch {
+      listEl.focus(); listEl.select();
+      showToast('Seleziona e copia');
+    }
   };
   emailBtn.onclick = () => {
-    const txt = normalizeList(listEl.value).join('%0A');
+    const lines = normalizeList(listEl.value);
+    if (!lines.length) { showToast('Nessun ISBN'); return; }
     const subject = encodeURIComponent('ISBN scansionati');
-    const body = txt; // già URL-encoded riga per riga
-    // mailto: apre il client email nativo (nessun server richiesto)
-    window.location.href = `mailto:amedeo.dtl@gmail.com?subject=${subject}&body=${body}`;
+    const body = encodeURIComponent(lines.join('\n'));
+    const to = 'amedeo.dtl@gmail.com';
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
   };
 
-  // Aggiorna conteggio se l’utente edita a mano
   listEl.addEventListener('input', () => { saveList(); updateCount(); });
-
-  // PWA (facoltativo): registra un service worker se presente sw.js
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(()=>{});
-  }
 
   loadList();
 </script>
